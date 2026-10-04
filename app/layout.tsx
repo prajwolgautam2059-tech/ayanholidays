@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Iron Holidays CRM",
-  description: "Lead, package, booking and tour operations workspace for Iron Holidays.",
+  title: "Ayan Holidays Pvt. Ltd. CRM",
+  description: "Lead, package, booking and tour operations workspace for Ayan Holidays Pvt. Ltd.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
