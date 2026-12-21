@@ -1,4 +1,19 @@
-# vinext-starter
+# Ayan Holidays CRM
+
+Local-first tour and travel CRM for Ayan Holidays Pvt. Ltd. It includes secure staff authentication, role-based permissions, leads, customers, packages, tour groups, flight tracking and Resend email notifications.
+
+## Local development
+
+```bash
+npm install
+npm run local
+```
+
+The app runs at `http://127.0.0.1:5173` and its local API at `http://127.0.0.1:8788`.
+
+Copy `.env.example` to `.env.local` and configure MongoDB, Cloudinary and Resend credentials. Never commit `.env.local`.
+
+## Starter framework
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
 
