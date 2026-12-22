@@ -87,20 +87,32 @@ export async function travelAction(
   try {
     if (section === "leads") {
       const { stage, followUp, note } = progress.parse(data);
+      const entry =
+        audit +
+        stage +
+        (followUp ? " · Follow-up " + followUp.replace("T", " ") : " · No follow-up") +
+        (note ? " · " + note : "");
       const updated = await db
         .collection<{ history: string[]; stage: string; id: number }>("leads")
         .findOneAndUpdate(
           { id: recordId, stage: { $ne: "Won" } },
-          {
-            $set: { stage, followUp: followUp || "Not scheduled", updatedAt: now, ...(note ? { note } : {}) },
-            $push: {
-              history:
-                audit +
-                stage +
-                (followUp ? " · Follow-up " + followUp.replace("T", " ") : " · No follow-up") +
-                (note ? " · " + note : ""),
+          [
+            {
+              $set: {
+                stage,
+                followUp: followUp || "Not scheduled",
+                updatedAt: now,
+                ...(note ? { note: { $literal: note } } : {}),
+                // Older leads have a single note and no activity array.
+                history: {
+                  $concatArrays: [
+                    { $ifNull: ["$history", { $cond: ["$note", ["$note"], []] }] },
+                    { $literal: [entry] },
+                  ],
+                },
+              },
             },
-          },
+          ],
           { returnDocument: "after", projection },
         );
       return updated

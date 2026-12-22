@@ -495,7 +495,7 @@ export function LeadProgress({
 }) {
   const steps = [...stages, "Won"];
   return (
-    <div className="travel-tools">
+    <div className="travel-tools lead-editor">
       <ol className="lead-progress">
         {steps.map((stage, i) => (
           <li key={stage} className={i <= steps.indexOf(lead.stage) ? "reached" : ""}>
@@ -512,7 +512,7 @@ export function LeadProgress({
           }
         >
           <label>
-            Lead stage
+            Lead status
             <select name="stage" defaultValue={lead.stage}>
               {stages.map((s) => (
                 <option key={s}>{s}</option>
