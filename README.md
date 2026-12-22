@@ -9,7 +9,7 @@ npm install
 npm run local
 ```
 
-The app runs at `http://127.0.0.1:5173` and its local API at `http://127.0.0.1:8788`.
+The app runs at `http://127.0.0.1:5173`; authenticated API routes are served from the same origin under `/api`.
 
 Copy `.env.example` to `.env.local` and configure MongoDB, Cloudinary and Resend credentials. Never commit `.env.local`.
 
