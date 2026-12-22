@@ -1,3 +1,4 @@
+import { travelAction } from "../travel";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { v2 as cloudinary } from "cloudinary";
@@ -91,7 +92,7 @@ async function handler(request: NextRequest, path: string[]) {
     if (request.method === "GET" && route === "health") {
       const [mongoResult, cloudResult] = await Promise.allSettled([
         getDatabase().then(db => db.command({ ping: 1 })),
-        getCloudinary().api.ping(),
+        Promise.resolve().then(() => getCloudinary().api.ping()),
       ]);
       return NextResponse.json({
         mongodb: mongoResult.status === "fulfilled" ? "connected" : "offline",
@@ -182,10 +183,12 @@ async function handler(request: NextRequest, path: string[]) {
       const sent = await sendMail(request, { to: cleanEmail(body.to), subject: String(body.subject), html: `<div style="font-family:Arial,sans-serif;line-height:1.6"><p>${escapeHtml(body.message).replace(/\n/g, "<br>")}</p><hr><small>Ayan Holidays Pvt. Ltd.</small></div>` });
       return NextResponse.json({ ok: true, id: sent?.id });
     }
-    const recordMatch = route.match(/^(leads|flights|customers|groups)$/);
+    const result = await travelAction(db, request, route, user, permission => hasPermission(user, permission));
+    if (result) return result;
+    const recordMatch = route.match(/^(leads|flights)$/);
     if (request.method === "POST" && recordMatch) {
       if (!hasPermission(user, collectionPermission[recordMatch[1]])) return NextResponse.json({ error: "You do not have access to this section" }, { status: 403 });
-      const body = await request.json() as Record<string, any>; const record = { ...body, id: body.id || Date.now(), createdAt: new Date(), updatedAt: new Date(), createdBy: user._id };
+      const body = await request.json() as Record<string, any>; const record = { ...body, ...(recordMatch[1] === "leads" ? { owner: user.name, stage: "New", history: body.note ? [String(body.note)] : [] } : {}), id: body.id || Date.now(), createdAt: new Date(), updatedAt: new Date(), createdBy: user._id };
       await db.collection(recordMatch[1]).insertOne(record); const { createdBy, ...saved } = record;
       return NextResponse.json(saved, { status: 201 });
     }

@@ -1,6 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import {BookingForm, GroupForm, PaymentForm, LeadProgress, GroupUpdate, apiRequest, due, withStatus, type Lead, type Group, type Customer, type TourPackage} from "./travel-forms";
+import {npr, stages} from "@/lib/travel";
+import "./travel.css";
 import {
   Bell, CalendarDays, ChevronRight, CircleDollarSign, Cloud, FileText, Globe2,
   LayoutDashboard, LockKeyhole, LogOut, Mail, MapPin, MapPinned, Menu, MessageSquareText, MoreHorizontal,
@@ -13,11 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 type Section = "Dashboard" | "Leads" | "Packages" | "Customers" | "Tour Groups" | "Flights" | "Messages" | "Team" | "Integrations";
 type Permission = "leads" | "packages" | "customers" | "groups" | "flights" | "messages" | "manage_users";
 type AppUser = { id: string; name: string; email: string; role: "super_admin" | "admin" | "staff"; permissions: Permission[]; status: string };
-type Lead = { id: number; name: string; phone: string; interest: string; source: string; stage: string; followUp: string; owner: string; note: string };
-type Customer = { id: number; name: string; phone: string; email: string; booking: string; service: string; status: string; total: string; paid: string; passport: string; history: string[] };
-type Group = { id: number; title: string; flag: string; people: number; dates: string; status: string; destination: string; coordinator: string; hotel: string; travellers: string[]; itinerary: string[] };
 type FlightRecord = { id: number; passenger: string; route: string; date: string; time: string; airline: string; flightNo: string; pnr: string; status: string };
-type TourPackage = { id: number; title: string; location: string; days: string; price: string; tag: string; image: string; description: string };
 type Detail = { kind: "lead"; item: Lead } | { kind: "customer"; item: Customer } | { kind: "group"; item: Group } | { kind: "flight"; item: FlightRecord } | null;
 
 const initialLeads: Lead[] = [];
@@ -26,13 +25,6 @@ const initialGroups: Group[] = [];
 const initialFlights: FlightRecord[] = [];
 const initialPackages: TourPackage[] = [];
 
-const LOCAL_API = "/api";
-async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${LOCAL_API}${path}`, { ...options, credentials: "include", headers: { "content-type": "application/json", ...(options?.headers || {}) } });
-  const body = await response.json() as T & { error?: string };
-  if (!response.ok) throw new Error(body.error || "Local API request failed");
-  return body as T;
-}
 function fileDataUrl(file: File) { return new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file); }); }
 
 const nav: { label: Section; icon: typeof LayoutDashboard }[] = [
@@ -44,7 +36,7 @@ const sectionPermission: Partial<Record<Section, Permission>> = { Leads:"leads",
 const permissionOptions: { value: Permission; label: string; text: string }[] = [
   {value:"leads",label:"Leads",text:"View and manage enquiries"},{value:"customers",label:"Customers",text:"View booking and customer records"},{value:"packages",label:"Packages",text:"Create and view packages"},{value:"groups",label:"Tour Groups",text:"Manage travellers and itineraries"},{value:"flights",label:"Flights",text:"Manage ticketing records"},{value:"messages",label:"Messages",text:"Send client email notifications"},
 ];
-const stageClass: Record<string, string> = { New: "blue", Contacted: "amber", Proposal: "purple", Won: "green", Confirmed: "green", Issued: "green", "Deposit paid": "blue", Ticketed: "green", "On hold": "amber", Quotation: "purple" };
+const stageClass: Record<string, string> = { Negotiation:"amber", Paid:"green", "Part paid":"amber", Unpaid:"amber", New: "blue", Contacted: "amber", Proposal: "purple", Won: "green", Confirmed: "green", Issued: "green", "Deposit paid": "blue", Ticketed: "green", "On hold": "amber", Quotation: "purple" };
 
 export default function Home() {
   const [user, setUser] = useState<AppUser | null>(null);
@@ -55,6 +47,8 @@ export default function Home() {
   const [flightOpen, setFlightOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState(false);
   const [detail, setDetail] = useState<Detail>(null);
+  const [editor,setEditor] = useState<{kind:"booking";lead?:Lead}|{kind:"group";customer?:Customer;group?:Group}|null>(null);
+  const [onlyDue,setOnlyDue] = useState(false);
   const [leads, setLeads] = useState(initialLeads);
   const [flights, setFlights] = useState(initialFlights);
   const [customerItems, setCustomerItems] = useState(initialCustomers);
@@ -63,7 +57,10 @@ export default function Home() {
   const [services, setServices] = useState({ mongodb: "checking", cloudinary: "checking", resend: "checking" });
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState("");
-  const filtered = useMemo(() => leads.filter(l => `${l.name} ${l.interest} ${l.source}`.toLowerCase().includes(query.toLowerCase())), [leads, query]);
+  const filtered = useMemo(() => leads.filter(l => `${l.name} ${l.interest} ${l.source} ${l.phone}`.toLowerCase().includes(query.toLowerCase())), [leads, query]);
+  const matches = (...values:string[])=>values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  const groups = groupItems.map(withStatus);
+  const linked = detail?.kind==="lead" ? customerItems.find(c=>c.id===detail.item.bookingId) : undefined;
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
 
   useEffect(() => {
@@ -73,14 +70,16 @@ export default function Home() {
 
   useEffect(() => {
     if (!user) return;
+    let cancelled=false;
     void apiRequest<{ leads: Lead[]; flights: FlightRecord[]; customers: Customer[]; groups: Group[]; packages: TourPackage[] }>("/bootstrap")
-      .then(data => { setLeads(data.leads); setFlights(data.flights); setCustomerItems(data.customers); setGroupItems(data.groups); setPackageItems(data.packages); })
-      .catch(() => notify("Could not load CRM records"));
+      .then(data => { if(cancelled)return; setLeads(data.leads); setFlights(data.flights); setCustomerItems(data.customers); setGroupItems(data.groups); setPackageItems(data.packages); })
+      .catch(() => {if(!cancelled) notify("Could not load CRM records")});
+    return ()=>{cancelled=true};
   }, [user]);
 
   async function createLead(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const d = new FormData(event.currentTarget);
-    const lead: Lead = { id: Date.now(), name: String(d.get("name")), phone: String(d.get("phone")), interest: String(d.get("interest")), source: String(d.get("source")), stage: "New", followUp: String(d.get("followUp") || "Not scheduled"), owner: "You", note: String(d.get("note") || "New enquiry") };
+    const lead: Lead = { id: Date.now(), name: String(d.get("name")), phone: String(d.get("phone")), interest: String(d.get("interest")), source: String(d.get("source")), stage: "New", followUp: String(d.get("followUp") || "Not scheduled"), owner: user?.name || "Staff", note: String(d.get("note") || "New enquiry") };
     try { const saved = await apiRequest<Lead>("/leads", { method: "POST", body: JSON.stringify(lead) }); setLeads(v => [saved, ...v]); setLeadOpen(false); setSection("Leads"); notify(`${lead.name} saved to MongoDB`); }
     catch { notify("Could not save lead — check the local database connection"); }
   }
@@ -97,9 +96,9 @@ export default function Home() {
       const saved = await apiRequest<TourPackage>("/packages", { method: "POST", body: JSON.stringify(payload) }); setPackageItems(v => [saved, ...v]); setPackageOpen(false); setSection("Packages"); notify("Package and photo saved");
     } catch { notify("Package upload failed — check Cloudinary connection"); }
   }
-  const changeSection = (next: Section) => { const required=sectionPermission[next]; if(required&&!user?.permissions.includes(required)){notify("You do not have access to that section");return} setSection(next); setMobileNav(false); };
+  const changeSection = (next: Section) => { const required=sectionPermission[next]; if(required&&!user?.permissions.includes(required)){notify("You do not have access to that section");return} setSection(next); setQuery(""); setMobileNav(false); };
   const visibleNav = nav.filter(item => !sectionPermission[item.label] || user?.permissions.includes(sectionPermission[item.label]!));
-  async function logout() { await apiRequest("/auth/logout", {method:"POST",body:"{}"}).catch(()=>null); setUser(null); setSection("Dashboard"); }
+  async function logout() { await apiRequest("/auth/logout", {method:"POST",body:"{}"}).catch(()=>null); setUser(null); setCustomerItems([]);setLeads([]);setPackageItems([]);setFlights([]);setGroupItems([]);setEditor(null);setDetail(null);setQuery("");setOnlyDue(false); setSection("Dashboard"); }
 
   if (!authReady) return <div className="auth-screen"><div className="auth-card loading-card"><img src="/ayan-logo.jpg" alt="Ayan Holidays"/><span>Securing your workspace…</span></div></div>;
   if (!user) return <AuthScreen onLogin={setUser}/>;
@@ -114,11 +113,11 @@ export default function Home() {
     <main className="main">
       <header className="topbar"><button className="menu-button" onClick={() => setMobileNav(true)} aria-label="Open menu"><Menu/></button><div className="search"><Search size={18}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search leads, tours or customers…"/></div><div className="top-actions"><button aria-label="Notifications" className="icon-button"><Bell size={19}/></button>{user.permissions.includes("leads")&&<button className="primary add-lead-top" onClick={() => setLeadOpen(true)}><Plus size={18}/>Add new lead</button>}</div></header>
       <div className="content">
-        {section === "Dashboard" && <Dashboard name={user.name} permissions={user.permissions} leads={leads} flights={flights} groups={groupItems} setSection={changeSection} setLeadOpen={setLeadOpen} onGroup={item => setDetail({kind:"group", item})}/>}
+        {section === "Dashboard" && <Dashboard name={user.name} permissions={user.permissions} leads={leads} flights={flights} groups={groups.filter(g=>g.status==="Ongoing")} setSection={changeSection} setLeadOpen={setLeadOpen} onGroup={item => setDetail({kind:"group", item})}/>}
         {section === "Leads" && <Leads leads={filtered} setLeadOpen={setLeadOpen} onSelect={item => setDetail({kind:"lead", item})}/>}
         {section === "Packages" && <Packages packages={packageItems} onAdd={() => setPackageOpen(true)}/>}
-        {section === "Customers" && <Customers customers={customerItems} onSelect={item => setDetail({kind:"customer", item})}/>}
-        {section === "Tour Groups" && <Groups groups={groupItems} onSelect={item => setDetail({kind:"group", item})}/>}
+        {section==="Customers"&&<Customers customers={customerItems.filter(c=>matches(c.name,c.phone,c.booking,c.service,c.email))} onlyDue={onlyDue} toggle={setOnlyDue} onAdd={()=>setEditor({kind:"booking"})} onSelect={item=>setDetail({kind:"customer",item})}/>}
+        {section==="Tour Groups"&&<Groups groups={groups.filter(g=>matches(g.title,g.destination,g.coordinator,...(g.travellers||[])))} onAdd={()=>setEditor({kind:"group"})} onSelect={item=>setDetail({kind:"group",item})}/>}
         {section === "Flights" && <Flights flights={flights} onAdd={() => setFlightOpen(true)} onSelect={item => setDetail({kind:"flight", item})}/>}
         {section === "Messages" && <Messages notify={notify}/>}
         {section === "Team" && <Team currentUser={user} notify={notify}/>}
@@ -127,29 +126,75 @@ export default function Home() {
     </main>
     <MobileBar section={section} permissions={user.permissions} changeSection={changeSection} openMenu={() => setMobileNav(true)}/>
 
-    <Dialog open={leadOpen} onOpenChange={setLeadOpen}><DialogContent className="lead-dialog"><DialogHeader><DialogTitle>Add a new lead</DialogTitle><DialogDescription>Save the enquiry, note and next follow-up.</DialogDescription></DialogHeader><form onSubmit={createLead} className="lead-form"><label>Full name<input name="name" required placeholder="Customer name"/></label><div className="form-row"><label>Phone<input name="phone" required placeholder="98XXXXXXXX"/></label><label>Source<select name="source"><option>Facebook</option><option>Instagram</option><option>WhatsApp</option><option>Walk-in</option><option>Referral</option></select></label></div><label>Interested in<input name="interest" required placeholder="India tour, flight ticketing, package…"/></label><label>Follow-up<input name="followUp" type="datetime-local"/></label><label>Notes<textarea name="note" placeholder="Traveller count, budget, preferences…"/></label><button className="primary wide" type="submit">Save lead</button></form></DialogContent></Dialog>
+    <Dialog open={leadOpen} onOpenChange={setLeadOpen}><DialogContent className="lead-dialog"><DialogHeader><DialogTitle>Add a new lead</DialogTitle><DialogDescription>Save the enquiry, note and next follow-up.</DialogDescription></DialogHeader><form onSubmit={createLead} className="lead-form"><label>Full name<input name="name" required placeholder="Customer name"/></label><div className="form-row"><label>Phone<input name="phone" required placeholder="98XXXXXXXX"/></label><label>Source<select name="source"><option>Facebook</option><option>Instagram</option><option>WhatsApp</option><option>Walk-in</option><option>Referral</option><option>Phone</option><option>Website</option></select></label></div><label>Interested in<input name="interest" required placeholder="India tour, flight ticketing, package…"/></label><label>Follow-up<input name="followUp" type="datetime-local"/></label><label>Notes<textarea name="note" placeholder="Traveller count, budget, preferences…"/></label><button className="primary wide" type="submit">Save lead</button></form></DialogContent></Dialog>
     <Dialog open={flightOpen} onOpenChange={setFlightOpen}><DialogContent className="lead-dialog"><DialogHeader><DialogTitle>Add upcoming flight</DialogTitle><DialogDescription>Track every customer ticket booked through Ayan Holidays.</DialogDescription></DialogHeader><form onSubmit={createFlight} className="lead-form"><label>Passenger / customer<input name="passenger" required placeholder="Traveller name"/></label><div className="form-row"><label>Route<input name="route" required placeholder="KTM → DEL"/></label><label>Date<input name="date" required placeholder="12 Oct 2026"/></label></div><div className="form-row"><label>Departure time<input name="time" required type="time"/></label><label>Airline<input name="airline" required placeholder="Air India"/></label></div><div className="form-row"><label>Flight no.<input name="flightNo" required placeholder="AI 216"/></label><label>PNR<input name="pnr" placeholder="ABC123"/></label></div><label>Status<select name="status"><option>Ticketed</option><option>On hold</option><option>Quotation</option></select></label><button className="primary wide" type="submit">Save flight</button></form></DialogContent></Dialog>
     <Dialog open={packageOpen} onOpenChange={setPackageOpen}><DialogContent className="lead-dialog"><DialogHeader><DialogTitle>Add tour package</DialogTitle><DialogDescription>The photo uploads to Cloudinary and package details save in MongoDB.</DialogDescription></DialogHeader><form onSubmit={createPackage} className="lead-form"><label>Package title<input name="title" required placeholder="Thailand Family Escape"/></label><label>Destination<input name="location" required placeholder="Bangkok · Pattaya"/></label><div className="form-row"><label>Duration<input name="days" required placeholder="6D / 5N"/></label><label>Price<input name="price" required placeholder="NPR 95,000"/></label></div><label>Label<input name="tag" placeholder="Family favourite"/></label><label>Description<textarea name="description" required placeholder="Hotels, transfers, sightseeing and inclusions…"/></label><label>Package photo<input name="photo" type="file" accept="image/png,image/jpeg,image/webp" required/></label><button className="primary wide" type="submit">Upload & save package</button></form></DialogContent></Dialog>
-    <DetailSheet detail={detail} onClose={() => setDetail(null)} notify={notify}/>
+    {editor?.kind==="booking"&&<BookingForm packages={packageItems} lead={editor.lead} close={()=>setEditor(null)} saved={item=>{
+      setCustomerItems(prev=>[item,...prev]);
+      if(item.leadId)setLeads(prev=>prev.map(l=>l.id===item.leadId?{...l,stage:"Won",bookingId:item.id,followUp:"Not scheduled",history:[...(l.history||[]),"Booking confirmed · "+item.booking]}:l));
+      setQuery("");setOnlyDue(false);setEditor(null);changeSection("Customers");setDetail({kind:"customer",item});notify("Booking confirmed");
+    }}/>}
+    {editor?.kind==="group"&&<GroupForm customers={customerItems} owner={user.name} initial={editor.customer} group={editor.group} close={()=>setEditor(null)} saved={item=>{
+      setGroupItems(prev=>[item,...prev.filter(g=>g.id!==item.id)]);setQuery("");setEditor(null);changeSection("Tour Groups");setDetail({kind:"group",item});notify(editor.group?"Group updated":"Tour group created");
+    }}/>}
+    <DetailSheet detail={detail} onClose={()=>setDetail(null)}>
+      {detail?.kind==="lead"&&<>
+        <LeadDetail lead={detail.item}/>
+        <LeadProgress lead={detail.item} save={item=>{setLeads(prev=>prev.map(l=>l.id===item.id?item:l));setDetail({kind:"lead",item});notify("Progress saved")}}
+         book={linked?()=>setDetail({kind:"customer",item:linked}):user.permissions.includes("customers")&&detail.item.stage!=="Won"?()=>{setDetail(null);setEditor({kind:"booking",lead:detail.item})}:undefined}/>
+      </>}
+      {detail?.kind==="customer"&&<>
+        <CustomerDetail customer={detail.item}/>
+        {detail.item.totalPaisa!=null&&<PaymentForm item={detail.item} save={item=>{setCustomerItems(prev=>prev.map(c=>c.id===item.id?item:c));setDetail({kind:"customer",item});notify("Payment recorded")}}/>}
+        {user.permissions.includes("groups")&&<div className="travel-tools">
+          {groups.filter(g=>g.bookingIds?.includes(detail.item.id)).map(g=><button className="secondary" key={g.id} onClick={()=>setDetail({kind:"group",item:g})}>{g.title}<ChevronRight size={16}/></button>)}
+          <button className="secondary" onClick={()=>{setDetail(null);setEditor({kind:"group",customer:detail.item})}}><Plus size={16}/>Create group</button>
+        </div>}
+        <DetailBlock title="Booking activity"><Timeline items={[...(detail.item.history||[])].reverse()}/></DetailBlock>
+      </>}
+      {detail?.kind==="group"&&<>
+        {detail.item.start&&(!detail.item.bookingIds?.length||user.permissions.includes("customers"))&&<button className="secondary wide" style={{marginBottom:16}} onClick={()=>{setDetail(null);setEditor({kind:"group",group:detail.item})}}>Edit group & travellers</button>}
+        <GroupDetail group={detail.item}/>
+        <GroupUpdate group={detail.item} save={item=>{setGroupItems(prev=>prev.map(g=>g.id===item.id?item:g));setDetail({kind:"group",item});notify("Trip update saved")}}/>
+        {Boolean(detail.item.updates?.length)&&<DetailBlock title="Trip log"><Timeline items={[...(detail.item.updates||[])].reverse()}/></DetailBlock>}
+      </>}
+      {detail?.kind==="flight"&&<FlightDetail flight={detail.item}/>}
+    </DetailSheet>
     {toast && <div className="toast"><Sparkles size={17}/>{toast}</div>}
   </div>;
 }
 
 function Dashboard({name,permissions,leads,flights,groups,setSection,setLeadOpen,onGroup}:{name:string;permissions:Permission[];leads:Lead[];flights:FlightRecord[];groups:Group[];setSection:(s:Section)=>void;setLeadOpen:(v:boolean)=>void;onGroup:(g:Group)=>void}) {
   const today = new Intl.DateTimeFormat("en-NP",{weekday:"long",day:"numeric",month:"long"}).format(new Date());
+  const scheduled=leads.filter(l=>l.stage!=="Won"&&l.followUp&&l.followUp!=="Not scheduled").sort((a,b)=>a.followUp.localeCompare(b.followUp));
   return <><div className="page-title"><div><p>{today}</p><h1>Welcome, {name.split(" ")[0]}.</h1><span>Your Ayan Holidays workspace is ready for real customer records.</span></div>{permissions.includes("groups")&&<button className="secondary" onClick={() => setSection("Tour Groups")}><MapPinned size={18}/>View active tours</button>}</div>
-    <section className="stats"><Stat icon={TrendingUp} label="Open leads" value={String(leads.filter(l=>l.stage!=="Won").length)} note="Live records" tone="navy"/><Stat icon={CalendarDays} label="Follow-ups" value={String(leads.filter(l=>l.followUp&&l.followUp!=="Not scheduled").length)} note="Scheduled" tone="orange"/><Stat icon={Plane} label="Upcoming flights" value={String(flights.length)} note="Tracked bookings" tone="blue"/><Stat icon={UsersRound} label="Active groups" value={String(groups.length)} note="Ongoing tours" tone="green"/></section>
-    <div className="dashboard-grid"><section className="panel followups"><PanelHead title="Lead follow-ups" action="View leads" onClick={()=>setSection("Leads")}/>{leads.slice(0,3).map(l=><div className="follow-row" key={l.id}><span className="time">{l.followUp.split(", ")[1] || "Pending"}</span><div className="mini-avatar">{initials(l.name)}</div><div className="follow-main"><strong>{l.name}</strong><span>{l.interest}</span></div><span className={`source ${l.source.toLowerCase()}`}>{l.source}</span><button aria-label={`Call ${l.name}`}><Phone size={17}/></button></div>)}{!leads.length&&<EmptyInline text="No leads yet. Add your first real enquiry."/>}{permissions.includes("leads")&&<button className="quick-add" onClick={()=>setLeadOpen(true)}><Plus size={17}/>Add first enquiry</button>}</section>
-      <section className="panel trips"><PanelHead title="Ongoing trips" action="All groups" onClick={()=>setSection("Tour Groups")}/>{groups.map(g=><button className="trip trip-button" key={g.id} onClick={()=>onGroup(g)}><div className="flag">{g.flag}</div><div className="trip-main"><div><strong>{g.title}</strong><span>{g.people} travellers · {g.status}</span></div><small>{g.destination}</small></div><ChevronRight size={17}/></button>)}{!groups.length&&<EmptyInline text="No ongoing tour groups."/>}</section></div>
+    <section className="stats"><Stat icon={TrendingUp} label="Open leads" value={String(leads.filter(l=>l.stage!=="Won").length)} note="Live records" tone="navy"/><Stat icon={CalendarDays} label="Follow-ups" value={String(scheduled.length)} note="Scheduled" tone="orange"/><Stat icon={Plane} label="Upcoming flights" value={String(flights.length)} note="Tracked bookings" tone="blue"/><Stat icon={UsersRound} label="Active groups" value={String(groups.length)} note="Ongoing tours" tone="green"/></section>
+    <div className="dashboard-grid"><section className="panel followups"><PanelHead title="Lead follow-ups" action="View leads" onClick={()=>setSection("Leads")}/>{scheduled.slice(0,3).map(l=><div className="follow-row" key={l.id}><span className="time">{l.followUp?.replace("T"," ")}</span><div className="mini-avatar">{initials(l.name)}</div><div className="follow-main"><strong>{l.name}</strong><span>{l.interest}</span></div><span className={`source ${l.source.toLowerCase()}`}>{l.source}</span><a href={"tel:"+l.phone} aria-label={`Call ${l.name}`}><Phone size={17}/></a></div>)}{!scheduled.length&&<EmptyInline text="No follow-ups scheduled."/>}{permissions.includes("leads")&&<button className="quick-add" onClick={()=>setLeadOpen(true)}><Plus size={17}/>Add enquiry</button>}</section>
+      <section className="panel trips"><PanelHead title="Ongoing trips" action="All groups" onClick={()=>setSection("Tour Groups")}/>{groups.map(g=><button className="trip trip-button" key={g.id} onClick={()=>onGroup(g)}><div className="flag">{g.flag||<MapPinned size={20}/>}</div><div className="trip-main"><div><strong>{g.title}</strong><span>{g.people} travellers · {g.status}</span></div><small>{g.destination}</small></div><ChevronRight size={17}/></button>)}{!groups.length&&<EmptyInline text="No ongoing tour groups."/>}</section></div>
     <section className="panel upcoming-strip"><PanelHead title="Next departures" action="All flights" onClick={()=>setSection("Flights")}/><div className="mini-flights">{flights.slice(0,3).map(f=><div key={f.id}><div className="route-icon"><Plane size={17}/></div><div><strong>{f.route}</strong><span>{f.passenger}</span></div><div><b>{f.date}</b><span>{f.time} · {f.flightNo}</span></div></div>)}</div>{!flights.length&&<EmptyInline text="No upcoming flights recorded."/>}</section>
   </>;
 }
 
-function Leads({leads,setLeadOpen,onSelect}:{leads:Lead[];setLeadOpen:(v:boolean)=>void;onSelect:(l:Lead)=>void}) { return <><SectionTitle eyebrow="SALES PIPELINE" title="Leads" text="Click any lead to open notes, contact details and follow-up history." action="Add lead" onAction={()=>setLeadOpen(true)}/><div className="pipeline">{["New","Contacted","Proposal","Won"].map(s=><div key={s}><span>{s}</span><strong>{leads.filter(l=>l.stage===s).length}</strong></div>)}</div><section className="panel table-card desktop-table"><table><thead><tr><th>Lead</th><th>Interest</th><th>Source</th><th>Stage</th><th>Next follow-up</th><th>Owner</th></tr></thead><tbody>{leads.map(l=><tr key={l.id} onClick={()=>onSelect(l)} tabIndex={0}><td><button className="name-link" onClick={()=>onSelect(l)}>{l.name}</button><span>{l.phone}</span></td><td>{l.interest}</td><td>{l.source}</td><td><em className={`stage ${stageClass[l.stage]}`}>{l.stage}</em></td><td>{l.followUp}</td><td>{l.owner}</td></tr>)}</tbody></table></section><div className="mobile-records">{leads.map(l=><button className="record-card" key={l.id} onClick={()=>onSelect(l)}><div><div className="mini-avatar">{initials(l.name)}</div><span className={`stage ${stageClass[l.stage]}`}>{l.stage}</span></div><strong>{l.name}</strong><span>{l.interest}</span><small>{l.followUp}</small><ChevronRight size={18}/></button>)}</div>{!leads.length&&<div className="empty panel">No matching leads found.</div>}</> }
+function Leads({leads,setLeadOpen,onSelect}:{leads:Lead[];setLeadOpen:(v:boolean)=>void;onSelect:(l:Lead)=>void}) { return <><SectionTitle eyebrow="SALES PIPELINE" title="Leads" text="Click any lead to open notes, contact details and follow-up history." action="Add lead" onAction={()=>setLeadOpen(true)}/><div className="pipeline sales-stages">{[...stages,"Won"].map(s=><div key={s}><span>{s}</span><strong>{leads.filter(l=>l.stage===s).length}</strong></div>)}</div><section className="panel table-card desktop-table"><table><thead><tr><th>Lead</th><th>Interest</th><th>Source</th><th>Stage</th><th>Next follow-up</th><th>Owner</th></tr></thead><tbody>{leads.map(l=><tr key={l.id} onClick={()=>onSelect(l)} tabIndex={0}><td><button className="name-link" onClick={()=>onSelect(l)}>{l.name}</button><span>{l.phone}</span></td><td>{l.interest}</td><td>{l.source}</td><td><em className={`stage ${stageClass[l.stage]}`}>{l.stage}</em></td><td>{l.followUp?.replace("T"," ")}</td><td>{l.owner}</td></tr>)}</tbody></table></section><div className="mobile-records">{leads.map(l=><button className="record-card" key={l.id} onClick={()=>onSelect(l)}><div><div className="mini-avatar">{initials(l.name)}</div><span className={`stage ${stageClass[l.stage]}`}>{l.stage}</span></div><strong>{l.name}</strong><span>{l.interest}</span><small>{l.followUp.replace("T"," ")}</small><ChevronRight size={18}/></button>)}</div>{!leads.length&&<div className="empty panel">No matching leads found.</div>}</> }
 
-function Customers({customers,onSelect}:{customers:Customer[];onSelect:(c:Customer)=>void}) { return <><SectionTitle eyebrow="BOOKING HISTORY" title="Customers" text="Open a customer to see bookings, payments, documents and activity." action="Record booking"/><div className="customer-grid">{customers.map(c=><button className="panel customer" key={c.id} onClick={()=>onSelect(c)}><div className="avatar large">{initials(c.name)}</div><div><h3>{c.name}</h3><span>{c.booking}</span><p>{c.service}</p></div><em className={`stage ${stageClass[c.status] || "blue"}`}>{c.status}</em><ChevronRight size={18}/></button>)}</div>{!customers.length&&<div className="empty panel">No customer records yet.</div>}</> }
+function Customers({customers,onAdd,onSelect,onlyDue,toggle}:{customers:Customer[];onAdd:()=>void;onSelect:(c:Customer)=>void;onlyDue:boolean;toggle:(v:boolean)=>void}) {
+  const unpaid=customers.filter(c=>due(c)>0);
+  const list=onlyDue?unpaid:customers;
+  return <><SectionTitle eyebrow="BOOKING HISTORY" title="Customers" text="Manage bookings, payments and tour groups." action="Record booking" onAction={onAdd}/>
+    <div className="booking-filter">
+      <button aria-pressed={!onlyDue} onClick={()=>toggle(false)}>All bookings · {customers.length}</button>
+      <button aria-pressed={onlyDue} onClick={()=>toggle(true)}>Balance due · {unpaid.length}</button>
+      <span>Outstanding <strong>{npr(unpaid.reduce((n,c)=>n+due(c),0))}</strong></span>
+    </div>
+    <div className="customer-grid">{list.map(c=><button className="panel customer" key={c.id} onClick={()=>onSelect(c)}>
+      <div className="avatar large">{initials(c.name)}</div>
+      <div><h3>{c.name}</h3><span>{c.booking}</span><p>{c.service} · {c.people||1} travelling{c.totalPaisa!=null&&(due(c)>0?" · "+npr(due(c))+" due":" · Paid in full")}</p></div>
+      <em className={"stage "+(stageClass[c.status]||"blue")}>{c.status}</em><ChevronRight size={18}/>
+    </button>)}</div>
+    {!list.length&&<div className="empty panel">{onlyDue?"No matching balances due.":"No matching bookings."}</div>}</>
+}
 
-function Groups({groups,onSelect}:{groups:Group[];onSelect:(g:Group)=>void}) { return <><SectionTitle eyebrow="LIVE OPERATIONS" title="Tour groups" text="Open a group for travellers, itinerary, hotel and today’s plan." action="Create group"/><div className="group-grid">{groups.map(g=><article className="panel group" key={g.id}><div className="flag big">{g.flag}</div><h2>{g.title}</h2><div><span><UsersRound size={16}/>{g.people} travellers</span><span><CalendarDays size={16}/>{g.dates}</span></div><p><i/>{g.status}</p><button className="secondary" onClick={()=>onSelect(g)}>Open group</button></article>)}</div>{!groups.length&&<div className="empty panel">No tour groups yet.</div>}</> }
+function Groups({groups,onAdd,onSelect}:{groups:Group[];onAdd:()=>void;onSelect:(g:Group)=>void}) { return <><SectionTitle eyebrow="LIVE OPERATIONS" title="Tour groups" text="Open a group for travellers, itinerary, hotel and trip updates." action="Create group" onAction={onAdd}/><div className="group-grid">{groups.map(g=><article className="panel group" key={g.id}><div className="flag big">{g.flag||<MapPinned size={24}/> }</div><h2>{g.title}</h2><div><span><UsersRound size={16}/>{g.people} travellers</span><span><CalendarDays size={16}/>{g.dates}</span></div><p data-status={g.status}><i/>{g.status}</p><button className="secondary" onClick={()=>onSelect(g)}>Open group</button></article>)}</div>{!groups.length&&<div className="empty panel">No matching tour groups.</div>}</> }
 
 function Flights({flights,onAdd,onSelect}:{flights:FlightRecord[];onAdd:()=>void;onSelect:(f:FlightRecord)=>void}) { return <><SectionTitle eyebrow="TICKETING DESK" title="Upcoming flights" text="All customer flights booked or held through Ayan Holidays." action="Add flight" onAction={onAdd}/><div className="flight-summary"><div><Plane size={19}/><span>Next departure</span><strong>{flights[0]?`${flights[0].date} · ${flights[0].time}`:"Not scheduled"}</strong></div><div><Ticket size={19}/><span>Ticketed</span><strong>{flights.filter(f=>f.status==="Ticketed").length}</strong></div><div><WalletCards size={19}/><span>Action needed</span><strong>{flights.filter(f=>f.status!=="Ticketed").length}</strong></div></div><div className="flight-list">{flights.map(f=><button className="panel flight-card" key={f.id} onClick={()=>onSelect(f)}><div className="date-box"><strong>{f.date.split(" ")[0]}</strong><span>{f.date.split(" ")[1]}</span></div><div className="flight-route"><strong>{f.route}</strong><span>{f.airline} · {f.flightNo}</span></div><div className="flight-person"><strong>{f.passenger}</strong><span>PNR: {f.pnr}</span></div><div className="flight-time"><strong>{f.time}</strong><em className={`stage ${stageClass[f.status]}`}>{f.status}</em></div><ChevronRight size={18}/></button>)}</div>{!flights.length&&<div className="empty panel">No flights recorded yet.</div>}</> }
 
@@ -185,17 +230,17 @@ function AuthScreen({onLogin}:{onLogin:(user:AppUser)=>void}) {
   return <div className="auth-screen"><section className="auth-card"><img src="/ayan-logo.jpg" alt="Ayan Holidays"/><div className="auth-lock"><LockKeyhole size={22}/></div><h1>{mode==="login"?"Secure CRM sign in":mode==="forgot"?"Reset your password":invite?"Accept your invitation":"Choose a new password"}</h1><p>{mode==="login"?"Authorized Ayan Holidays staff only.":mode==="forgot"?"We’ll send a secure reset link to your email.":"Use at least 10 characters for your new password."}</p><form className="lead-form auth-form" onSubmit={submit}>{mode==="login"&&<><label>Email<input name="email" type="email" required autoComplete="username"/></label><label>Password<input name="password" type="password" required autoComplete="current-password"/></label></>}{mode==="forgot"&&<label>Email<input name="email" type="email" required/></label>}{mode==="token"&&<><label>New password<input name="password" type="password" minLength={10} required autoComplete="new-password"/></label><label>Confirm password<input name="confirm" type="password" minLength={10} required autoComplete="new-password"/></label></>}<button className="primary wide" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":mode==="forgot"?"Send reset link":"Save password"}</button></form>{message&&<div className="auth-message">{message}</div>}{mode!=="token"&&<button className="auth-link" onClick={()=>{setMode(mode==="login"?"forgot":"login");setMessage("")}}>{mode==="login"?"Forgot password?":"Back to sign in"}</button>}<footer>Protected by encrypted passwords and secure sessions.</footer></section></div>;
 }
 
-function DetailSheet({detail,onClose,notify}:{detail:Detail;onClose:()=>void;notify:(m:string)=>void}) {
-  return <Sheet open={Boolean(detail)} onOpenChange={open=>!open&&onClose()}><SheetContent className="detail-sheet"><SheetHeader>{detail&&<><div className="detail-kicker">{detail.kind}</div><SheetTitle className="detail-title">{detailTitle(detail)}</SheetTitle><SheetDescription>{detail.kind === "lead" ? detail.item.interest : detail.kind === "customer" ? detail.item.booking : detail.kind === "group" ? detail.item.destination : detail.item.route}</SheetDescription></>}</SheetHeader>{detail&&<div className="detail-body">{detail.kind==="lead"&&<LeadDetail lead={detail.item}/>} {detail.kind==="customer"&&<CustomerDetail customer={detail.item}/>} {detail.kind==="group"&&<GroupDetail group={detail.item}/>} {detail.kind==="flight"&&<FlightDetail flight={detail.item}/>}</div>}<div className="detail-actions"><button className="primary" onClick={()=>notify("Follow-up saved for today")}><CalendarDays size={17}/>Add follow-up</button><button className="secondary" onClick={()=>notify("Note added to this record")}><FileText size={17}/>Add note</button></div></SheetContent></Sheet>;
+function DetailSheet({detail,onClose,children}:{detail:Detail;onClose:()=>void;children:React.ReactNode}) {
+  return <Sheet open={Boolean(detail)} onOpenChange={open=>!open&&onClose()}><SheetContent className="detail-sheet"><SheetHeader>{detail&&<><div className="detail-kicker">{detail.kind}</div><SheetTitle className="detail-title">{detailTitle(detail)}</SheetTitle><SheetDescription>{detail.kind === "lead" ? detail.item.interest : detail.kind === "customer" ? detail.item.booking : detail.kind === "group" ? detail.item.destination : detail.item.route}</SheetDescription></>}</SheetHeader>{detail&&<div key={detail.kind+detail.item.id} className="detail-body">{children}</div>}</SheetContent></Sheet>;
 }
 function detailTitle(detail:Exclude<Detail,null>) { if(detail.kind==="group")return detail.item.title; if(detail.kind==="flight")return detail.item.passenger; return detail.item.name; }
-function LeadDetail({lead}:{lead:Lead}) { return <><div className="detail-status"><em className={`stage ${stageClass[lead.stage]}`}>{lead.stage}</em><span>Owner: {lead.owner}</span></div><DetailGrid items={[["Phone",lead.phone],["Source",lead.source],["Next follow-up",lead.followUp],["Interested in",lead.interest]]}/><DetailBlock title="Latest note"><p>{lead.note}</p></DetailBlock><DetailBlock title="Activity"><Timeline items={["Lead created from "+lead.source,"Initial contact completed","Follow-up scheduled: "+lead.followUp]}/></DetailBlock></> }
-function CustomerDetail({customer}:{customer:Customer}) { return <><div className="detail-status"><em className={`stage ${stageClass[customer.status] || "blue"}`}>{customer.status}</em><span>{customer.service}</span></div><DetailGrid items={[["Phone",customer.phone],["Email",customer.email],["Total",customer.total],["Paid",customer.paid],["Passport",customer.passport],["Booking",customer.booking]]}/><DetailBlock title="Booking activity"><Timeline items={customer.history}/></DetailBlock></> }
-function GroupDetail({group}:{group:Group}) { return <><div className="group-hero"><span>{group.flag}</span><div><strong>{group.status}</strong><small>{group.dates}</small></div></div><DetailGrid items={[["Destination",group.destination],["Travellers",String(group.people)],["Coordinator",group.coordinator],["Hotel",group.hotel]]}/><DetailBlock title="Travellers"><div className="traveller-list">{group.travellers.map(x=><span key={x}><UserRound size={15}/>{x}</span>)}</div></DetailBlock><DetailBlock title="Itinerary"><Timeline items={group.itinerary}/></DetailBlock></> }
+function LeadDetail({lead}:{lead:Lead}) { return <><div className="detail-status"><em className={`stage ${stageClass[lead.stage]}`}>{lead.stage}</em><span>Owner: {lead.owner}</span></div><DetailGrid items={[["Phone",lead.phone],["Source",lead.source],["Next follow-up",lead.followUp?.replace("T"," ")],["Interested in",lead.interest]]}/><DetailBlock title="Latest note"><p>{lead.note}</p></DetailBlock>{!!lead.history?.length&&<DetailBlock title="Activity"><Timeline items={[...lead.history].reverse()}/></DetailBlock>}</> }
+function CustomerDetail({customer}:{customer:Customer}) { return <><div className="detail-status"><em className={`stage ${stageClass[customer.status] || "blue"}`}>{customer.status}</em><span>{customer.service}</span></div><DetailGrid items={[["Phone",customer.phone],["Email",customer.email||"—"],["Total",customer.totalPaisa==null?customer.total||"—":npr(customer.totalPaisa)],["Paid",customer.paidPaisa==null?customer.paid||"—":npr(customer.paidPaisa)],["Travellers",String(customer.people||1)],["Booking",customer.booking],...(customer.passport?[["Passport",customer.passport]]:[])]}/></> }
+function GroupDetail({group}:{group:Group}) { return <><div className="group-hero"><span>{group.flag||<MapPinned/>}</span><div><strong>{group.status}</strong><small>{group.dates}</small></div></div><DetailGrid items={[["Destination",group.destination],["Travellers",String(group.people)],["Coordinator",group.coordinator||"—"],["Hotel",group.hotel||"—"]]}/><DetailBlock title="Travellers"><div className="traveller-list">{(group.travellers||[]).map((x,i)=><span key={i}><UserRound size={15}/>{x}</span>)}{!!group.unnamed&&<span>{group.unnamed} names pending</span>}</div></DetailBlock><DetailBlock title="Itinerary">{group.itinerary?.length?<Timeline items={group.itinerary} latest={false}/>:<p>No itinerary entered.</p>}</DetailBlock></> }
 function FlightDetail({flight}:{flight:FlightRecord}) { return <><div className="flight-detail-route"><span>{flight.route.split(" → ")[0]}</span><Plane/><span>{flight.route.split(" → ").at(-1)}</span></div><div className="detail-status"><em className={`stage ${stageClass[flight.status]}`}>{flight.status}</em><span>PNR: {flight.pnr}</span></div><DetailGrid items={[["Passenger",flight.passenger],["Date",flight.date],["Departure",flight.time],["Airline",flight.airline],["Flight",flight.flightNo],["Route",flight.route]]}/><DetailBlock title="Checklist"><Timeline items={["Passenger details verified","Fare and baggage shared",flight.status==="Ticketed"?"E-ticket issued":"Ticket issuance pending"]}/></DetailBlock></> }
 function DetailGrid({items}:{items:string[][]}) { return <div className="detail-grid">{items.map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div> }
 function DetailBlock({title,children}:{title:string;children:React.ReactNode}) { return <section className="detail-block"><h3>{title}</h3>{children}</section> }
-function Timeline({items}:{items:string[]}) { return <div className="timeline">{items.map((x,i)=><div key={x}><i/><span>{x}</span>{i===0&&<small>Latest</small>}</div>)}</div> }
+function Timeline({items,latest=true}:{items:string[];latest?:boolean}) { return <div className="timeline">{items.map((x,i)=><div key={i}><i/><span>{x}</span>{latest&&i===0&&<small>Latest</small>}</div>)}</div> }
 
 function MobileBar({section,permissions,changeSection,openMenu}:{section:Section;permissions:Permission[];changeSection:(s:Section)=>void;openMenu:()=>void}) { const items:[Section,typeof LayoutDashboard][]=[["Dashboard",LayoutDashboard],["Leads",TrendingUp],["Customers",UserRound],["Flights",Plane]]; const visible=items.filter(([label])=>!sectionPermission[label]||permissions.includes(sectionPermission[label]!)); return <nav className="mobile-bar" aria-label="Mobile navigation">{visible.map(([label,Icon])=><button key={label} className={section===label?"active":""} onClick={()=>changeSection(label)}><Icon size={20}/><span>{label}</span></button>)}<button onClick={openMenu}><Menu size={20}/><span>More</span></button></nav> }
 function Stat({icon:Icon,label,value,note,tone}:{icon:typeof TrendingUp;label:string;value:string;note:string;tone:string}) { return <div className="stat"><div className={`stat-icon ${tone}`}><Icon size={21}/></div><div><span>{label}</span><strong>{value}</strong><small>{note}</small></div></div> }

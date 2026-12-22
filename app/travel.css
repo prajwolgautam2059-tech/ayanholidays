@@ -1,0 +1,285 @@
+[data-slot="dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  z-index: 90;
+}
+[data-slot="dialog-content"],
+[data-slot="sheet-content"] {
+  z-index: 91;
+}
+.app-shell .toast {
+  z-index: 95;
+  pointer-events: none;
+}
+.travel-modal.lead-dialog {
+  width: min(590px, calc(100vw - 28px));
+  max-width: 590px;
+  max-height: min(90dvh, 840px);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.travel-modal [data-slot="dialog-header"] {
+  padding: 22px 54px 18px 24px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  gap: 5px;
+}
+.travel-modal [data-slot="dialog-title"] {
+  font:
+    bold 1.55rem Georgia,
+    serif;
+  color: var(--navy);
+}
+.travel-modal [data-slot="dialog-description"] {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.travel-modal .travel-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+.travel-fields {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.travel-modal .travel-fields {
+  padding: 20px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.travel-form .form-row {
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.travel-form label {
+  min-width: 0;
+  font-size: 0.77rem;
+}
+.travel-form :is(input, select, textarea) {
+  min-width: 0;
+  min-height: 42px;
+  font-weight: 450;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.travel-form textarea {
+  min-height: 66px;
+}
+.travel-bottom > div:last-child {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.travel-modal .travel-bottom {
+  padding: 15px 24px;
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+.travel-error {
+  color: #a63125;
+  font-size: 0.8rem;
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+.travel-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 14px;
+  background: #eef5f3;
+  color: #20584b;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}
+.travel-summary strong {
+  margin-left: auto;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+.booking-picker > div {
+  max-height: 145px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.booking-picker > div label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 5px;
+  cursor: pointer;
+}
+.booking-picker > div label + label {
+  border-top: 1px solid var(--line);
+}
+.booking-picker > div input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  accent-color: var(--navy);
+}
+.booking-picker > div span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.booking-picker small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  margin-top: 3px;
+}
+.travel-tools {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.travel-tools button {
+  flex: 1;
+}
+.detail-sheet .detail-body,
+.detail-sheet [data-slot="sheet-header"],
+.group-grid .group {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.detail-sheet .detail-body {
+  padding-bottom: 32px;
+}
+.detail-sheet .detail-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.booking-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+  font-size: 0.8rem;
+}
+.booking-filter button {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--navy);
+  padding: 10px 14px;
+  border-radius: 9px;
+  font-weight: 650;
+}
+.booking-filter button[aria-pressed="true"] {
+  background: var(--navy);
+  color: white;
+  border-color: var(--navy);
+}
+.booking-filter span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.booking-filter strong {
+  color: var(--navy);
+  margin-left: 5px;
+}
+.group p[data-status="Upcoming"] i {
+  background: #4389bf;
+}
+.group p[data-status="Completed"] i {
+  background: #8594a3;
+}
+.pipeline.sales-stages {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.lead-progress {
+  display: flex;
+  padding: 0;
+  list-style: none;
+  margin: 0 0 6px;
+}
+.lead-progress li {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  flex: 1;
+  font-size: 0.68rem;
+  position: relative;
+  color: #64758a;
+}
+.lead-progress li:not(:last-child)::before {
+  content: "";
+  height: 2px;
+  width: 100%;
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  background: var(--line);
+}
+.lead-progress span {
+  display: grid;
+  place-items: center;
+  background: #edf1f6;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  position: relative;
+}
+.lead-progress .reached span {
+  background: var(--navy);
+  color: white;
+}
+.follow-row .time {
+  min-width: 72px;
+  white-space: normal;
+}
+.follow-row > a {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--navy);
+}
+@media (max-width: 1100px) {
+  .pipeline.sales-stages {
+    grid-template-columns: repeat(auto-fit, minmax(134px, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .travel-modal.lead-dialog {
+    max-height: 94dvh;
+    width: calc(100vw - 20px);
+  }
+  .travel-modal [data-slot="dialog-header"] {
+    padding: 17px 46px 13px 16px;
+  }
+  .travel-modal .travel-fields {
+    padding: 16px;
+  }
+  .travel-modal .travel-bottom {
+    padding: 12px 16px;
+  }
+  .travel-form .form-row,
+  .detail-sheet .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .travel-form :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .booking-filter span {
+    width: 100%;
+    margin-top: 5px;
+  }
+  .lead-progress li {
+    font-size: 0.58rem;
+  }
+  .booking-filter button {
+    font-size: 0.76rem;
+    padding: 10px;
+  }
+  .customer-grid .customer p {
+    white-space: normal;
+  }
+}
