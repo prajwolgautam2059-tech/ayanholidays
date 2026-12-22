@@ -88,12 +88,18 @@ async function createAccessToken(db: Db, userId: ObjectId, purpose: "invite" | "
 async function handler(request: NextRequest, path: string[]) {
   const route = path.join("/");
   try {
-    const db = await getDatabase();
     if (request.method === "GET" && route === "health") {
-      await db.command({ ping: 1 });
-      const cloud = await getCloudinary().api.ping();
-      return NextResponse.json({ mongodb: "connected", cloudinary: cloud.status === "ok" ? "connected" : "unavailable", resend: process.env.RESEND_API_KEY ? "configured" : "unavailable" });
+      const [mongoResult, cloudResult] = await Promise.allSettled([
+        getDatabase().then(db => db.command({ ping: 1 })),
+        getCloudinary().api.ping(),
+      ]);
+      return NextResponse.json({
+        mongodb: mongoResult.status === "fulfilled" ? "connected" : "offline",
+        cloudinary: cloudResult.status === "fulfilled" && cloudResult.value.status === "ok" ? "connected" : "offline",
+        resend: process.env.RESEND_API_KEY ? "configured" : "offline",
+      });
     }
+    const db = await getDatabase();
 
     if (request.method === "POST" && route === "auth/login") {
       const body = await request.json() as Record<string, any>; const email = cleanEmail(body.email); const key = rateKey(request, email, "login");
